@@ -1,0 +1,20 @@
+.venv/
+.env
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+.bootstrap/
+runtime.toml
+runs/
+
+.entities/
+.instances/
+.archive/
+.claude/
+# Local skill installations.
+.agents/skills/
+skills-lock.json

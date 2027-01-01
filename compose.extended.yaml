@@ -1,0 +1,9 @@
+# Use after building bootstrap-graph:local; storage/networking come from compose.yaml.
+services:
+  bootstrap-graph:
+    build:
+      context: .
+      dockerfile: docker/extended.Dockerfile
+      args:
+        BASE_IMAGE: bootstrap-graph:local
+    image: bootstrap-graph:extended

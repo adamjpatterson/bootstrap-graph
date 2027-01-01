@@ -1,0 +1,1 @@
+Retain needed understanding and pending work as Turtle assertions. Use edit_graph first if obsolete assertions should be removed, then call consolidate. External actions and stop are unavailable until consolidation succeeds. Active Operator input remains available.

@@ -1,0 +1,12 @@
+# Optional worker libraries, not application runtime dependencies.
+# Bounds define the supported toolset; bootstrap-worker-info reports installed versions.
+# Also supplied by the standard image. Keep the bound for custom base images.
+beautifulsoup4>=4.12,<5
+lxml>=5,<7
+matplotlib>=3.9,<4
+numpy>=2.1,<3
+openpyxl>=3.1,<4
+pandas>=2.2,<3
+pypdf>=5,<7
+pytest>=8,<10
+requests>=2.32,<3

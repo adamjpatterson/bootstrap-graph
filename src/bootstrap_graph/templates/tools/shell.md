@@ -1,0 +1,1 @@
+Run raw shell code in the worker workspace. Supply code directly, without fences, Turtle comment prefixes or transport boundaries. Results include exit code, stdout, stderr and truncation flags. Installed programs are not guaranteed.

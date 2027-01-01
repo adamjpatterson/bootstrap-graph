@@ -1,0 +1,34 @@
+# Copied to INSTANCE_HOME/runtime.toml during setup when configuration is missing.
+# Keep the home operator-owned in separated-user deployment.
+message_layout = "assistant_user"  # Alternatives: document, segmented_user, user_assistant.
+authorship_labels = "none"  # explicit adds transport-only labels to segmented layouts.
+consolidation_roles = "preserve"  # reset presents consolidated content as a new user-role seed.
+external_input_role = "mapped"  # user keeps external input user-role even in user_assistant.
+role_mapping_explanation = "none"  # explicit explains the selected mapping in fixed instructions.
+model = "gpt-6.2-sol"
+api_key_env = "OPENAI_API_KEY"
+# base_url = "https://api.openai.com/v1"  # Override OPENAI_BASE_URL or the SDK default.
+reasoning_effort = "medium"
+# temperature = 0.2  # Optional, 0–2; omit to use the provider default.
+# top_p = 0.9  # Optional, 0–1; prefer adjusting one sampling control at a time.
+# Some reasoning models require defaults. Unsupported settings produce an API error.
+# worker_user = "bootstrap-worker"
+# workspace = "work"  # Relative to this configuration file.
+# log_dir = "records"
+api_retries = 2  # Additional attempts after a temporary API failure.
+retry_initial_delay = 1.0
+retry_max_delay = 30.0  # Server Retry-After can require a longer wait.
+tool_timeout = 60
+output_limit = 32000
+max_revisions = 0  # Unlimited snapshots; positive values include the active revision.
+max_records = 0  # Unlimited invocation records.
+
+[limits]
+max_cycles = 32
+max_calls = 320
+max_calls_per_cycle = 10
+min_call_interval = 0.0
+max_output_tokens = 8192
+max_input_bytes = 1000000
+consolidation_input_ratio = 0.8  # Require consolidation at 80% of the input byte budget.
+human_timeout = 0.0  # GUI/API: wait indefinitely; positive seconds limit time until typing begins.

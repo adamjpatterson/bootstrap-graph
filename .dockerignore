@@ -1,0 +1,17 @@
+# Send only application sources and packaging inputs to the image builder.
+**
+!Dockerfile
+!docker/
+docker/**
+!docker/extended.Dockerfile
+!docker/extended-requirements.txt
+!docker/worker-info.py
+!.dockerignore
+!pyproject.toml
+!hatch_build.py
+!README.md
+!LICENSE
+!src/
+!src/**
+**/__pycache__/
+**/*.py[cod]
