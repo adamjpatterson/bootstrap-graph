@@ -38,8 +38,10 @@ try:
   assert (home/'initial-graph.ttl').exists()
   assert page.locator('#purpose').get_attribute('readonly') is not None
   page.locator('#starting-inputs details').nth(1).locator('summary').click();page.locator('#input-system').fill('# Reviewed operator instructions\nUse the graph.')
-  page.get_by_role('button',name='Apply instructions for next Start',exact=True).click();page.wait_for_function("document.getElementById('inputs-validation').textContent==='Valid starting inputs.'")
-  page.get_by_role('button',name='Create new instance from these inputs',exact=True).click();page.locator('#clone-target').fill(str(home));page.locator('#clone-inputs-form').get_by_role('button',name='Create instance',exact=True).click();page.locator('#clone-inputs-error').get_by_text('File exists',exact=False).wait_for();page.locator('#clone-target').fill(str(folder/'copied'));page.locator('#clone-inputs-form').get_by_role('button',name='Create instance',exact=True).click();page.wait_for_function("!document.getElementById('clone-inputs-dialog').open")
+  with page.expect_response(lambda response: response.request.method=='POST' and response.url.endswith('/api/inputs/apply')) as applied:
+   page.get_by_role('button',name='Apply instructions for next Start',exact=True).click()
+  assert applied.value.status==200
+  page.get_by_role('button',name='Create new instance from these inputs',exact=True).click();page.locator('#clone-inputs-dialog').wait_for(state='visible');page.locator('#clone-target').fill(str(home));page.locator('#clone-inputs-form').get_by_role('button',name='Create instance',exact=True).click();page.locator('#clone-inputs-error').get_by_text('File exists',exact=False).wait_for();page.locator('#clone-target').fill(str(folder/'copied'));page.locator('#clone-inputs-form').get_by_role('button',name='Create instance',exact=True).click();page.wait_for_function("!document.getElementById('clone-inputs-dialog').open")
   assert (folder/'copied/.inputs/draft.json').exists()
   page.locator('#input-system').fill('# Unsaved edits bound to the original instance.')
   def remote_select(path):
