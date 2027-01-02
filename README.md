@@ -211,6 +211,25 @@ You can enter a **Starting purpose** to give the model an initial question or ta
 If you leave it blank, the default starting purpose asks the model to choose a concrete
 question, investigate it, retain what it learns, and develop its process from results.
 
+**Starting inputs** contains expandable editors for Purpose, System instructions,
+the exchange contract, and the starting Process graph. You can inspect the tool
+definitions there too. Purpose edits update its value in the Turtle draft;
+**Validate inputs** checks the graph and shows its effective base for file links.
+**Save draft** preserves unfinished edits without applying them.
+
+After initialization, the starting Purpose and graph remain available as
+read-only snapshots. You can edit System instructions and the exchange contract
+while idle, then choose **Apply instructions for next Start**. Earlier revisions
+are retained. **Resume** keeps the paused run’s instructions. Editing the contract
+does not change the Host’s supported tools or validation rules.
+
+**Create new instance from these inputs** copies the selected starting inputs
+into a new, uninitialized directory. It leaves the original instance intact and
+does not copy its evolved graph, workspace, messages, runtime settings or
+credentials. Relative file links keep their original base; review them before
+initializing the new instance. Agents can use the same workflow through the
+[`inputs` command](docs/reference.md#starting-inputs) or [Host API](docs/api.md#starting-inputs).
+
 When you are ready, choose **Initialize instance**. This records the instance’s format
 in `instance.json`, saves your settings, and creates the starting input files
 without calling the model.

@@ -39,7 +39,7 @@ test('a delayed configuration load cannot replace edits made while it was pendin
  const source=fs.readFileSync(path.join(root,'app.js'),'utf8');let resolve;
  const nodes={'config-text':{value:'original'},purpose:{value:''},'graph-frame':{hasAttribute:()=>false}};
  const context=vm.createContext({$:id=>nodes[id],selected:'fixture',generation:0,configLoadTicket:0,configEditor:{version:0,load(){throw Error('must not overwrite');}},hasConfig:true,
-  configurationTask:fn=>fn(),api:()=>new Promise(r=>resolve=r),notice:message=>context.message=message});
+  inputsEditor:{version:0},configurationTask:fn=>fn(),api:route=>route==='inputs'?Promise.resolve({}):new Promise(r=>resolve=r),notice:message=>context.message=message});
  vm.runInContext(source.slice(source.indexOf('async function loadConfig()'),source.indexOf('function selectedRecord()')),context);
  const pending=vm.runInContext('loadConfig()',context);nodes['config-text'].value='new edits';context.configEditor.version++;
  resolve({ready:true,draft_text:'old response'});assert.equal(await pending,false);assert.equal(nodes['config-text'].value,'new edits');assert.match(context.message,/preserved/);
@@ -57,7 +57,7 @@ test('page restoration opens a new event connection and ignores closed connectio
 test('a save prepared for an earlier instance cannot continue after selection changes',async()=>{
  const source=fs.readFileSync(path.join(root,'app.js'),'utf8');let resolve;const requests=[];
  const context=vm.createContext({selected:'A',generation:0,configDigest:'digest-A',$:()=>({disabled:false,value:'purpose-A'}),
- configEditor:{text:()=>new Promise(r=>resolve=r)},configurationTask:fn=>fn(),api:async(...args)=>requests.push(args)});
+ inputsEditor:{info:{digest:'input-A'}},configEditor:{text:()=>new Promise(r=>resolve=r)},configurationTask:fn=>fn(),api:async(...args)=>requests.push(args)});
  vm.runInContext(source.slice(source.indexOf('async function saveConfiguration('),source.indexOf("$('initialize').onclick")),context);
  const pending=vm.runInContext('saveConfiguration(true)',context);context.selected='B';context.generation++;
  resolve('model="A"');await assert.rejects(pending,/selected instance changed/);assert.equal(requests.length,0);
@@ -75,11 +75,13 @@ test('browser HTTP commands keep their intended instance in an encoded header',a
 
 function purposeLoaderFixture(value,purpose=''){
  const source=fs.readFileSync(path.join(root,'app.js'),'utf8');
- const nodes=new Map();const $=id=>{if(!nodes.has(id))nodes.set(id,{value:'',textContent:'',replaceChildren(){},hasAttribute(){return false;}});return nodes.get(id);};
+ const nodes=new Map();const $=id=>{if(!nodes.has(id))nodes.set(id,{value:'',textContent:'',replaceChildren(){},append(){},addEventListener(){},hasAttribute(){return false;}});return nodes.get(id);};
  $('config-text').value='model="test"';$('purpose').value=purpose;
  const context=vm.createContext({$: $,selected:'fixture',generation:0,configLoadTicket:0,configEditor:{version:0,formDirty:false,load(){}},
   configInfo:null,loadedConfigRevision:'',configDigest:'',savedConfig:'',hasConfig:false,
-  configurationTask:fn=>fn(),api:async()=>value,notice(){},document:{createElement:()=>({})}});
+  configurationTask:fn=>fn(),api:async route=>route==='inputs'?{inputs:{system:'System',contract:'Contract',graph:'Graph',base_iri:'file:///work/'},editable:{system:true,contract:true,graph:value.purpose_available,purpose:value.purpose_available},purpose:value.starting_purpose,valid:true,revisions:[],errors:{}}:value,notice(){},setTimeout,clearTimeout,document:{getElementById:$,createElement:()=>({})}});
+ vm.runInContext(fs.readFileSync(path.join(root,'starting-inputs.js'),'utf8'),context);
+ context.inputsEditor=vm.runInContext('new StartingInputsEditor(api,()=>{})',context);
  vm.runInContext(source.slice(source.indexOf('async function loadConfig()'),source.indexOf('function selectedRecord()')),context);
  vm.runInContext(source.slice(source.indexOf('function configDirty()'),source.indexOf('function notice(')),context);
  return {context,$};
@@ -89,15 +91,15 @@ test('configuration displays the original purpose without making the read-only v
  const {context,$}=purposeLoaderFixture({ready:true,purpose_available:false,starting_purpose:purpose,draft_text:'model="test"',inventory:[],revision:'r',digest:'d'});
  assert.equal(await vm.runInContext('loadConfig()',context),true);
  assert.equal($('purpose').value,purpose);assert.equal(vm.runInContext('configDirty()',context),false);
- assert.match($('purpose-help').textContent,/current purpose may differ/);
+ assert.equal($('purpose').readOnly,true);
 });
-test('configuration preserves a new purpose draft and clears unavailable original text',async()=>{
- const value={ready:false,purpose_available:true,starting_purpose:null,draft_text:'model="test"',inventory:[],revision:'r',digest:'d'};
- const {context,$}=purposeLoaderFixture(value,'Unsaved purpose');
- await vm.runInContext('loadConfig()',context);assert.equal($('purpose').value,'Unsaved purpose');
+test('configuration loads saved Purpose and tracks subsequent edits',async()=>{
+ const value={ready:false,purpose_available:true,starting_purpose:'Saved purpose',draft_text:'model="test"',inventory:[],revision:'r',digest:'d'};
+ const {context,$}=purposeLoaderFixture(value);
+ await vm.runInContext('loadConfig()',context);assert.equal($('purpose').value,'Saved purpose');
+ assert.equal(vm.runInContext('configDirty()',context),false);
+ context.inputsEditor.purposeDirty=true;
  assert.equal(vm.runInContext('configDirty()',context),true);
- value.purpose_available=false;await vm.runInContext('loadConfig()',context);
- assert.equal($('purpose').value,'');assert.equal($('purpose').placeholder,'Starting purpose unavailable');
 });
 
 test('prepared inputs replace the graph placeholder before the first active revision',async()=>{
@@ -116,7 +118,7 @@ test('prepared inputs replace the graph placeholder before the first active revi
 test('readiness loads the starting graph even when a newer configuration draft is preserved',async()=>{
  const value={ready:true,purpose_available:false,starting_purpose:'Goal',draft_text:'model="test"',inventory:[],revision:'ready',digest:'d'};
  const {context,$}=purposeLoaderFixture(value);let release,refreshes=0,placeholder=true;
- context.api=()=>new Promise(resolve=>release=resolve);
+ const originalAPI=context.api;context.api=route=>route==='inputs'?originalAPI(route):new Promise(resolve=>release=resolve);
  $('graph-frame').hasAttribute=name=>name==='srcdoc'&&placeholder;
  context.refreshGraph=()=>{refreshes++;placeholder=false;};
  context.configEditor.load=()=>{throw Error('Must preserve the newer draft');};

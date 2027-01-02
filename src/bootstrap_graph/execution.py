@@ -520,4 +520,4 @@ def load_resume(directory, executor, model, local, base_url=None, **options):
     if saved.get('bound')!=source_identity(state):raise ContextConflict('Graph changed after pause')
     validate_context(saved['context'],state)
     if not isinstance(value.get('instructions'),str):raise ValueError('Missing saved instructions')
-    return {**value,'source':str(directory)}
+    return {**value,'source':str(directory),'input_revision':config.get('input_revision')}

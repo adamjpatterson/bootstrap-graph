@@ -120,6 +120,24 @@ class WebTests(unittest.TestCase):
     def post(self,path,data):
         return json.loads(self.request('api/'+path,data)[0])
 
+    def test_starting_input_routes_preserve_drafts_and_reject_other_instance(self):
+        before=json.loads(self.request('api/inputs')[0])
+        draft={**before['inputs'],'graph':'not valid Turtle'}
+        saved=self.post('inputs/save',{'inputs':draft,'digest':before['digest']})
+        self.assertFalse(saved['valid'])
+        with self.assertRaises(HTTPError):
+            self.post('init',{})  # Legacy initialization must not ignore a saved draft.
+        self.assertFalse((self.panel.home/'initial-graph.ttl').exists())
+        with self.assertRaises(HTTPError):
+            self.request('api/inputs/discard',{'digest':saved['digest']},{'X-Bootstrap-Instance':'/wrong'})
+        reset=self.post('inputs/reset',{'digest':saved['digest']})
+        ready=self.post('inputs/initialize',{'digest':reset['digest']})
+        self.assertTrue(ready['initialized'])
+        self.assertEqual(ready['editable']['graph'],False)
+        self.assertEqual(len(ready['tools']),7)
+        html=self.post('inputs/preview',{'inputs':ready['inputs'],'include_graph':True})['preview_html']
+        self.assertIn('Starting Process graph',html)
+
     def test_configuration_rejects_unsupported_system_input_without_replacing_it(self):
         self.panel.home.mkdir(parents=True, exist_ok=True)
         old = self.panel.home/'system.ttl'

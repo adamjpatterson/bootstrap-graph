@@ -146,6 +146,16 @@ class Panel:
         self.require_home()
         with self.lock:
             self.idle()
+            from .inputs import directory
+            if (directory(self.home)/'draft.json').exists() or (directory(self.home)/'initializing.json').exists():
+                if purpose is not None:
+                    raise ValueError('A starting-input draft exists; edit its Purpose before initialization')
+                if text is not None and self.configuration()['digest'] != expected:
+                    raise ValueError('Configuration changed; reload before initializing')
+                current = self.input_operation()
+                self.input_operation('initialize', {'digest': current['digest'],
+                    **({'configuration': text} if text is not None else {})})
+                return
             if text is not None:
                 preview(text)
                 self.home.mkdir(parents=True, exist_ok=True, mode=0o755)
@@ -202,7 +212,13 @@ class Panel:
             manifest_stamp = (self.home/'instance.json').lstat().st_mtime_ns
         except OSError:
             manifest_stamp = None
-        result['revision'] = digest(text + json.dumps(inventory) + str(active) + str(seed_stamp) + str(manifest_stamp))
+        from .inputs import directory
+        folder = directory(self.home)
+        if (folder/'initializing.json').exists():
+            result['ready'] = False
+            result['execution_error'] = 'Initialization is incomplete; retry Initialize instance to recover the saved inputs.'
+        stamps = [(p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in (folder/'selected.json', folder/'draft.json', folder/'initializing.json') if p.is_file() and not p.is_symlink()]
+        result['revision'] = digest(text + json.dumps(inventory) + str(active) + str(seed_stamp) + str(manifest_stamp) + str(stamps))
         try:
             result['values'] = preview(draft)['values']
             try:
@@ -219,6 +235,23 @@ class Panel:
             result['ready'] = False
             result['form_error'] = str(error)
         return result
+
+    def input_operation(self, action='show', data=None):
+        from .inputs import operate
+        self.require_home()
+        data = data or {}
+        with self.lock:
+            if action not in ('show', 'preview', 'validate'):
+                self.idle()
+            config = data.get('configuration', self.configuration()['draft_text'])
+            result = operate(self.home, local=self.local, action=action,
+                             value=data.get('inputs'), expected=data.get('digest'),
+                             configuration=config, target=data.get('target'), new_purpose=data.get('purpose'), revision=data.get('revision'))
+            if action == 'preview' and data.get('include_graph') and result['valid']:
+                result['preview_html'] = render(result['inputs']['graph'], 'Starting Process graph', base_iri=result['inputs']['base_iri'])
+            if action not in ('show', 'preview', 'validate'):
+                self.changed()
+            return result
 
     def starting_purpose(self, config_text):
         """Read the seed's purpose without substituting the model's current goal."""
@@ -275,8 +308,10 @@ class Panel:
         if state is not None:
             return state
         seed = self.home/'initial-graph.ttl'
-        return {'revision': 'starting graph', 'graph': seed.read_text(encoding='utf-8'),
-                'base_iri': seed.as_uri()}
+        from .inputs import selected
+        bundle = selected(self.home)
+        return {'revision': 'starting graph', 'graph': bundle['inputs']['graph'] if bundle else seed.read_text(encoding='utf-8'),
+                'base_iri': bundle['inputs']['base_iri'] if bundle else seed.as_uri()}
 
     def records(self):
         from .records import list_records
@@ -484,9 +519,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             route, query = self.route()
-            if route in ('', 'app.js', 'activity-table.js', 'config-editor.js', 'directory-tree.js', 'style.css'):
+            if route in ('', 'app.js', 'activity-table.js', 'config-editor.js', 'starting-inputs.js', 'directory-tree.js', 'style.css'):
                 name = {'': 'index.html'}.get(route, route)
-                content_type = {'index.html': 'text/html', 'app.js': 'text/javascript', 'activity-table.js': 'text/javascript', 'config-editor.js': 'text/javascript', 'directory-tree.js': 'text/javascript', 'style.css': 'text/css'}[name]
+                content_type = {'index.html': 'text/html', 'app.js': 'text/javascript', 'activity-table.js': 'text/javascript', 'config-editor.js': 'text/javascript', 'starting-inputs.js': 'text/javascript', 'directory-tree.js': 'text/javascript', 'style.css': 'text/css'}[name]
                 self.send(files('bootstrap_graph').joinpath('web_assets', name).read_bytes(), content_type+'; charset=utf-8')
             elif route == 'api/stream':
                 self.stream()
@@ -494,6 +529,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(self.server.panel.directories(query.get('path', [None])[0]))
             elif route == 'api/status':
                 self.send(self.server.panel.snapshot(int(query.get('after', ['0'])[0])))
+            elif route == 'api/inputs':
+                with self.server.panel.lock:
+                    self.check_instance()
+                    self.send(self.server.panel.input_operation('show', {'revision':query.get('revision',[None])[0]}))
             elif route == 'api/config':
                 with self.server.panel.lock:
                     self.check_instance()
@@ -561,6 +600,10 @@ class Handler(BaseHTTPRequestHandler):
                     panel.select(data.get('home'))
                 elif route == 'api/create':
                     panel.create(data.get('parent'), data.get('name'))
+                elif route == 'api/inputs' or route.startswith('api/inputs/'):
+                    action = route.removeprefix('api/inputs/').removeprefix('api/inputs') or 'show'
+                    self.send(panel.input_operation(action, data))
+                    return
                 elif route == 'api/init':
                     panel.initialize(data.get('purpose'), data.get('text'), data.get('digest'))
                 elif route == 'api/config/preview':

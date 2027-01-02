@@ -77,6 +77,7 @@ change these checks.
 | --- | --- | --- |
 | `GET status` | Optional `after=SEQUENCE` query | Current panel snapshot; `after` filters its retained event list |
 | `GET state` | Instance header recommended | Current graph and revision metadata as JSON; before the first run, the prepared starting graph |
+| `GET inputs` | Instance header recommended | Starting-input draft, applied inputs, digest, validation, editability, instruction revisions, effective base, and read-only tool definitions |
 | `GET config` | Instance header recommended | Configuration text, digest, form fields, input inventory, and readiness |
 | `GET records` | Instance header recommended | Up to 30 invocation records, newest names first |
 | `GET events` | `record=ABSOLUTE_PATH` query; instance header recommended | Latest 500 saved events from at most the last 2 MB of that invocation |
@@ -184,7 +185,7 @@ The inventory includes `instance.json`. A missing or unsupported manifest preven
 execution without hiding readable configuration or records. `starting_purpose`
 comes from `q:Purpose` in `initial-graph.ttl`, not the active graph’s possibly
 revised purpose. It is `null` when the text cannot be read unambiguously. The GUI
-shows it in the disabled starting-purpose field after initialization.
+shows it in the read-only starting-purpose expander after initialization.
 
 Each run record has `path`, `name`, `created_at`, `status`, `execution_policy`,
 and `resumable`. `execution_policy` names the saved protocol; it may be `null` in
@@ -404,3 +405,54 @@ worker identity, model, endpoint, and supported format. It refuses uncertain or
 pending transactions and never replays completed actions. Older records can still
 be read, but this release does not execute or convert unsupported instances. See
 [instance compatibility](reference.md#instance-compatibility).
+
+
+## Starting inputs
+
+`GET inputs?revision=SHA256` reads one immutable instruction bundle as
+`{revision, inputs}` without selecting or applying it.
+
+These operations back the Configuration expanders and the CLI `inputs` command.
+Use `X-Bootstrap-Instance` and the normal mutation token/Origin protections.
+`GET inputs` is read-only and does not initialize an instance or call a model.
+It returns `inputs`, `installed`, `digest`, `initialized`, `editable`,
+`initialization_pending`, `has_saved_draft`, `pending_changes`, `selected_revision`, `revisions`, `tools`,
+`valid`, `errors`, `purpose`, and `effective_base`. A bundle contains `system`,
+`contract`, `graph`, and `base_iri` text. The `installed` bundle is what is applied;
+`inputs` may instead be an unfinished saved draft.
+
+| POST route | JSON fields | Result |
+| --- | --- | --- |
+| `inputs/preview` | `inputs`, optional `purpose`, `include_graph` | In-memory validation and Purpose synchronization; valid `include_graph` requests add sandboxable `preview_html` |
+| `inputs/validate` | Optional `inputs` | Validation of supplied inputs or the saved draft; no mutation |
+| `inputs/save` | `inputs`, `digest` | Save a draft, including invalid Turtle; return inspection with validation errors |
+| `inputs/reset` | `digest` | Save defaults as a draft; preserve an initialized starting graph |
+| `inputs/discard` | `digest` | Discard the saved draft and inspect applied inputs |
+| `inputs/initialize` | `digest`, optional `configuration` | Initialize from the validated saved draft; `configuration` is TOML, using normal runtime validation |
+| `inputs/apply` | `digest` | Apply System and contract for the next Start, retaining prior revisions |
+| `inputs/clone` | `digest`, `target`, optional `inputs` | Create a new directory containing only the selected input draft |
+
+Mutations require an idle Host and take the instance lock. Digests come from the
+latest input inspection or save result; they are different from configuration
+TOML digests. A conflict requires reinspection and reconciliation. Validation
+errors in a draft are returned as field-keyed `errors`, not repaired silently.
+A saved invalid draft is a successful HTTP save with `valid: false`; it cannot be
+applied or initialized. A rejected operation returns the usual HTTP error.
+
+An initialized starting graph and its base are read-only. System and contract
+changes take effect on the next Start; Resume retains its saved instructions.
+Draft changes do not alter an executing model context. The initialized inputs
+are preserved along with instruction revisions; run records identify the exact
+instructions used. An edited contract cannot add tools or disable Host checks.
+
+Cloning returns the new `home`, `source_home`, `initialized: false`, `copied`, and
+`base_policy`. It does not select the target or copy runtime configuration, state,
+workspace, messages or credentials. Existing targets are refused. Relative-link
+bases are preserved; inspect them in the new draft before initializing it.
+Initialization recovers its recorded input snapshot after interruption; inspect
+and retry with the current digest. Never retry an uncertain clone blindly—inspect
+its target first.
+
+Explicit initialization or application of a revisioned bundle marks the instance
+with format 5, so older Hosts cannot run it with stale instructions. Read-only
+inspection does not update an older instance's format.

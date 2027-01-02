@@ -75,6 +75,11 @@ python tests/recovery_container_smoke.py --image bootstrap-graph:maintenance-che
 The diagnostic uses temporary Docker resources and a scripted HTTP provider. Check real worker permissions, initialization, messaging, graph mutation,
 graceful shutdown, persistent data, and resume without tool replay. The optional
 --browser mode requires Playwright and an installed Chromium/Chrome browser.
+For starting-input editor changes, also run
+`python tests/starting_inputs_browser_smoke.py`. It exercises drafts, validation,
+initialization, applied instructions, graph preview and input-only cloning in a
+temporary same-user Host without model calls.
+
 The recovery diagnostic disables networking and interrupts result publication
 after a real worker action. It checks exactly one execution and one result event
 after reopening the instance, including a correct failed-command count.

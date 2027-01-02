@@ -44,7 +44,12 @@ selected instance name also appears in the workspace and Conversation sidebar.
 ### Configuration
 
 - **Input inventory:** existing, missing, or unusable starting files.
-- **Starting purpose:** initialization-only goal for a new starting graph.
+- **Starting inputs:** expanders for Purpose, System instructions, exchange contract,
+  starting Process graph, read-only tools and saved instruction revisions.
+- **Starting purpose:** synchronized with the Turtle draft before initialization;
+  afterward a read-only historical value.
+- **Input draft actions:** Validate, Save draft, Apply for next Start, Discard,
+  Load defaults, Export, and Create new instance from these inputs.
 - **Configuration form:** labeled settings, with less-used controls under Advanced.
 - **TOML editor:** alternate view of the same unsaved configuration draft.
 - **Configuration actions:** Initialize instance for missing inputs; Save configuration

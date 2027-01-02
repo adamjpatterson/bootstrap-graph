@@ -23,6 +23,7 @@ Paths are relative to [src/bootstrap_graph](../../src/bootstrap_graph/).
 - `retries.py`: retry classification, header parsing, and exponential backoff.
 - `diagnostics.py`: allowlisted, bounded provider error fields with credential redaction.
 - `web.py`, `interaction.py`, `viewer.py`, and `web_assets/`: TCP control panel, human inbox, and embedded viewer.
+- `inputs.py`: revision-bound starting-input drafts, initialization recovery, instruction revisions and input-only cloning.
 - `configuration.py`: form schema and lossless TOML previews through TOML Kit.
 - `endpoints.py`: URL validation, normalization, and explicit endpoint selection.
 - `archives.py`: UTC archive naming and Host-owned record retention.

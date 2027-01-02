@@ -84,7 +84,7 @@ The execution protocol is fixed; runtime configuration has no protocol selector.
 
 | Record | Current format | Implementation |
 | --- | --- | --- |
-| Operator-owned `instance.json` | `instance_format=4`, `state_format=3`, protocol `graph_tools_v1` | `instance.py` |
+| Operator-owned `instance.json` | `instance_format=4` (prepared files) or `5` (revision-aware inputs), `state_format=3`, protocol `graph_tools_v1` | `instance.py` |
 | Worker revision | `metadata.json` has `format_version=2`, paired with `graph.ttl` | `worker.py` |
 | Execution session | Version 2, including pending journal publication | `recovery.py`, `execution.py` |
 | Invocation checkpoint | `state_format=3`, `history_format="graph_tools_v1"` | `runtime.py`, `recovery.py`, `resume.py` |
@@ -113,3 +113,37 @@ Source-preserving edits use RDFLib parser hooks in `graph_source.py` and
 `source_edit.py`. Keep the RDFLib major-version bound and run source-preservation
 and provenance tests when updating it; comment and statement boundaries depend
 on those parser hooks.
+
+
+## Starting-input drafts and instruction revisions
+
+`inputs.py` owns CLI/API/GUI draft operations. `.inputs/draft.json` is inert and
+may contain invalid Turtle. Only validated bundles can initialize or apply.
+The initialized graph and Purpose are frozen. `initial.json` preserves the original
+bundle; `revisions/<sha256>.json` stores immutable instruction bundles, selected
+through a single atomic `selected.json` pointer (format 1). Keep this directory
+Host-owned, private and outside worker write access. Include it in backups.
+
+`initializing.json` freezes initialization before writing prepared files. Retry
+initialization explicitly after an interruption; never run while that transaction
+is incomplete or substitute a newer draft. Existing prepared files cannot be
+replaced during recovery. The graph seed carries its explicit base. Purpose
+normalization preserves the parser's effective base, including custom imports.
+
+Mutations take the instance lock and compare the inspected input digest, which
+also includes runtime text. Reads and previews do not create state or credentials.
+Instruction saves preserve the previous revision, apply on Start, and do not
+rewrite the original snapshots. Resume keeps saved instructions and their revision
+attribution. Legacy prepared files remain supported; run events archive exact
+inputs without silently selecting a new bundle. Keep model tool definitions fixed
+and read-only through this interface.
+
+Cloning copies only a selected input draft into a nonexistent directory, preserving
+its source IRI base. It does not copy runtime settings, credentials, worker files,
+execution history or the evolved graph. Do not silently rebase links into another
+workspace. Resolve a lost clone acknowledgement by inspecting the target.
+
+Input inspection never changes an instance format. Explicit initialization or
+application of revisioned inputs selects manifest format 5, which older Hosts
+refuse. Format 4 prepared-file instances remain readable/runnable in the new
+Host. Do not promote a manifest merely to inspect it or archive run evidence.

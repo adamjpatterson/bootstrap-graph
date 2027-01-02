@@ -182,7 +182,10 @@ def read_graph_input(request):
             raise ValueError("--purpose cannot replace existing active state")
         if not isinstance(purpose, str) or not purpose.strip():
             raise ValueError("Purpose must not be empty")
-        parsed = parse_graph(graph, base=base)
+        from bootstrap_graph.graph_source import parse_source
+        source = parse_source(graph, base)
+        parsed = source.graph
+        base = source.base  # Preserve an explicit custom workspace base across a Purpose edit.
         subject = URIRef("urn:bootstrap:Purpose")
         if not any(parsed.triples((subject, None, None))):
             raise ValueError("Starting graph must define urn:bootstrap:Purpose")

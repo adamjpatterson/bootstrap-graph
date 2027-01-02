@@ -8,7 +8,7 @@ function setup(){
  const elements=new Map();
  const $=id=>{if(!elements.has(id))elements.set(id,{value:'',hidden:false,disabled:false,textContent:'',attributes:{},setAttribute(k,v){this.attributes[k]=v;},options:[],replaceChildren(...rows){this.options=rows;},append(row){this.options.push(row);}});return elements.get(id);};
  const context=vm.createContext({$,document:{createElement:()=>({})},Date,Number,JSON,encodeURIComponent,
-  activityRecord:null,activityBefore:null,activityOlder:null,failureFilter:null,dirty:false,configDirty:()=>context.dirty,generation:0,activityRequest:0,recordRows:[],activitySignature:null,eventRows:[],active:false,hasConfig:true,configPending:0,selected:'fixture',requests:[],
+  activityRecord:null,activityBefore:null,activityOlder:null,failureFilter:null,dirty:false,configDirty:()=>context.dirty,generation:0,activityRequest:0,recordRows:[],activitySignature:null,eventRows:[],active:false,hasConfig:true,configPending:0,inputsEditor:{info:null},selected:'fixture',requests:[],
   renderEvents(){context.rendered=context.eventRows;},task:fn=>fn,
   async api(route,data){if(route==='records')return context.rows;if(route==='start'){context.requests.push(data);return {};}return {events:context.events[decodeURIComponent(route.split('=')[1])],has_older:false,before:null};},rows:[],events:{}});
  vm.runInContext(source.slice(source.indexOf('function selectedRecord()'),source.indexOf('async function select(home)')),context);
@@ -122,4 +122,13 @@ test('incomplete counts are visibly qualified and late filtered replies cannot r
  const pending=$('failure-api_failures').onclick();await new Promise(resolve=>setImmediate(resolve));
  await $('failure-all').onclick();release({events:[{event:'stale'}],has_older:false});await pending;
  assert.equal(c.rendered[0].event,'fresh');
+});
+
+test('a saved input draft blocks a new Start without blocking Resume',()=>{
+ const {context,$}=setup();
+ context.inputsEditor.info={initialized:true,pending_changes:true};
+ context.recordRows=[{path:'paused',resumable:true}];
+ vm.runInContext('updateResume()',context);
+ assert.equal($('start').disabled,true);
+ assert.equal($('resume').disabled,false);
 });

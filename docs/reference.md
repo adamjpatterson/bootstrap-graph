@@ -1275,8 +1275,9 @@ independent instances.
 
 | Packaged default | Operator copy | Purpose |
 | --- | --- | --- |
-| `system.md` | `<home>/system.md` | Operator-controlled Bootstrap instructions |
+| `system.md` | `<home>/system.md` | Prepared Bootstrap instructions; the original snapshot when a revisioned bundle is selected |
 | `process.ttl` | `<home>/initial-graph.ttl` | Starting Process graph; not the live saved state |
+| Input revisions | `<home>/.inputs/` | Saved drafts, original initialization inputs and applied instruction bundles |
 | `runtime.example.toml` | `<home>/runtime.toml` | Model and execution settings |
 
 The Host also creates the Operator-owned `instance.json` manifest described below.
@@ -1303,7 +1304,7 @@ package versions that created and most recently started it:
 
 | Field | Value and meaning |
 | --- | --- |
-| `instance_format` | `4`, the supported manifest and source-history format |
+| `instance_format` | `4` for prepared-file instances; `5` when revisioned starting inputs are initialized or applied |
 | `state_format` | `3`, the supported instance state format (revision metadata has its own format) |
 | `execution_protocol` | `"graph_tools_v1"`, matching the initialized protocol |
 | `created_with` | Package version used when the instance was initialized |
@@ -1515,3 +1516,91 @@ Moving the workspace or state directory prevents automatic resume.
 Unsupported or uncertain checkpoints remain available for inspection, but cannot
 be resumed automatically. The Host does not convert an instance or replay an
 uncertain action to make it continue.
+
+
+## Starting inputs
+
+Use **Configuration → Starting inputs** to expand and inspect Purpose, System
+instructions, the exchange contract, and the starting Process graph. All four
+are editable before initialization. The starting graph and Purpose become
+read-only afterward; the Graph tab shows the separate, evolving graph.
+
+**Save draft** keeps edits without changing the applied instructions. Invalid
+Turtle can be saved, reopened and corrected. **Validate inputs** checks syntax,
+the entry-point contract and nonempty instruction text. A Purpose edit updates
+the Turtle draft and may normalize its formatting; a valid graph edit updates
+the displayed Purpose. A missing or ambiguous Purpose is shown as unavailable.
+Validation does not establish that an edited exchange contract accurately describes
+the implemented protocol. Tool definitions are visible but read-only.
+
+After initialization, **Apply instructions for next Start** applies the reviewed
+System and contract together. Their earlier revisions and original starting inputs
+remain saved. **Resume** uses the paused run's saved instructions. A pending input
+draft must be applied or discarded before a new Start. **Discard saved draft**
+reloads the applied inputs; **Load defaults** saves a new draft for review and
+leaves an initialized starting graph untouched.
+
+Unsaved browser edits are protected by a discard confirmation when switching
+instances or reloading. If another client changes the selection, this tab keeps
+its unsaved edits under the original instance and restores them when you return.
+Save a draft to retain it across page reloads. Expanders
+show whether their text is editable; read-only contents can still be copied.
+
+The command-line workflow uses JSON bundles with four text fields: `system`,
+`contract`, `graph`, and `base_iri`. The base is an absolute fallback IRI;
+an explicit Turtle `@base` takes precedence. Reads and previews do not create
+an instance, contact a model, or require an API key.
+
+```bash
+bootstrap-graph inputs --home ./example --local --json > inspection.json
+jq '.inputs' inspection.json > starting-inputs.json
+# Edit starting-inputs.json, then validate it without saving:
+bootstrap-graph inputs --home ./example --local --action validate \
+  --input-file starting-inputs.json --json
+# Bind a save to the digest of the inputs you inspected:
+bootstrap-graph inputs --home ./example --local --action save \
+  --digest "$(jq -r .digest inspection.json)" \
+  --input-file starting-inputs.json --json > saved.json
+bootstrap-graph inputs --home ./example --local --action initialize \
+  --digest "$(jq -r .digest saved.json)" --json
+```
+
+Use `--local` only for same-user operation. Separate-user deployments use their
+configured worker account instead. `--input-file -` reads a JSON bundle from
+standard input. `inputs --help` lists operations. `preview --purpose` is written
+as `inputs --action preview --purpose 'New purpose' --input-file starting-inputs.json`;
+it returns synchronized inputs without saving them. Extract the returned `inputs`
+object before passing it to `save`.
+
+`inputs --input-revision SHA256` reads one saved instruction revision without
+applying it. The GUI exposes the same read-only inspection under **Saved
+instruction revisions**.
+
+`apply`, `reset`, and `discard` also require the latest digest. `apply` requires
+an initialized instance. `save` accepts invalid drafts and reports `valid: false`;
+CLI validation returns exit status 1 for invalid inputs, including a saved invalid
+draft. Read the JSON result to distinguish a saved draft from a failed mutation.
+A stale digest is rejected without replacing the draft. Mutations require an idle
+instance and use its lock. If initialization is interrupted, inspect and retry
+`initialize` with the current digest; it recovers the frozen initialization inputs.
+
+To create another instance, use `--action clone --target ./another-instance`
+with the inspected digest. The target must not exist. It receives only a saved
+input draft, not runtime settings, credentials, state, files or messages. File-link
+bases are preserved, so a copied draft may still refer to the original workspace.
+Review the base and links explicitly. Inspect and initialize the new directory
+separately. Repeating a clone against an existing target fails rather than merging
+it; inspect that target if the previous acknowledgement was lost.
+
+The Operator-owned `.inputs/` directory stores drafts, immutable initialization
+inputs and digest-addressed instruction revisions. Preserve it in instance backups.
+Run configuration events record the exact assembled instructions and their input
+revision; paused runs additionally retain their execution checkpoint. Existing
+prepared-file instances remain usable without conversion. Once a revisioned bundle
+is selected, use these interfaces to edit it: changing the original `system.md`
+snapshot does not replace the selected instructions.
+
+Initializing or applying a revisioned input bundle marks the instance as requiring
+a revision-aware Host (instance format 5). Older releases refuse that format
+instead of silently ignoring the selected instructions. Inspecting a prepared-file
+instance does not change its format or instructions.

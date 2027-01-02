@@ -8,8 +8,9 @@ let activityRecord=null,activityBefore=null,activityOlder=null,failureFilter=nul
 let configPending=0,configLoadTicket=0;
 let generation = 0, savedConfig = '', hasConfig = false, draftRequest = null, configInfo = null, loadedConfigRevision = '';
 const configEditor=new ConfigurationEditor(api,configControls);
+const inputsEditor=new StartingInputsEditor(api,configControls);
 const viewerFilters=new Map(),viewerText=new Map();let viewerRequest='',viewerHome='';
-function configDirty(){return configEditor.formDirty || $('config-text').value!==savedConfig || Boolean(configInfo?.purpose_available && $('purpose').value);}
+function configDirty(){return configEditor.formDirty || $('config-text').value!==savedConfig || inputsEditor.dirty();}
 function notice(text) { $('notice').textContent = text; $('notice').hidden = !text; }
 async function api(path, data, home=selected) {
   const options = data === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json','X-Bootstrap-Token':token},body:JSON.stringify(data)};
@@ -51,13 +52,14 @@ window.addEventListener('message',event=>{
 });
 function configControls(){
   const locked=active||configEditor.busy||configPending>0;
+  inputsEditor.lock(locked);
   for(const id of ['browse-instance','new-instance'])$(id).disabled=locked||!directoryTree.selectedPath;
   configEditor.lock(locked);
   $('instances').disabled=locked;
   $('initialize').disabled=locked||!selected||!configInfo||configInfo.ready;
   $('initialize').title=configInfo?.ready?'This instance already has its required inputs.':'Create missing starting inputs using the reviewed settings.';
   $('save-config').hidden=!configInfo?.exists;$('save-config').disabled=locked;
-  $('reload-config').disabled=locked||!selected;$('purpose').disabled=locked||!configInfo?.purpose_available;
+  $('reload-config').disabled=locked||!selected;
 }
 async function configurationTask(fn){
   configPending++;configControls();updateResume();
@@ -66,22 +68,20 @@ async function configurationTask(fn){
 async function loadConfig() {
   if(!selected){configLoadTicket++;configInfo=null;hasConfig=false;loadedConfigRevision='';return false;}
   const version=generation,ticket=++configLoadTicket,editVersion=configEditor.version,
-        original=$('config-text').value,purpose=$('purpose').value;
+        original=$('config-text').value,purpose=$('purpose').value,inputVersion=inputsEditor.version;
   return configurationTask(async()=>{
-    const value=await api('config');if(version!==generation||ticket!==configLoadTicket)return false;
+    const [value,inputValue]=await Promise.all([api('config'),api('inputs')]);if(version!==generation||ticket!==configLoadTicket)return false;
     // Readiness is server state, independent of unsaved form edits.
     hasConfig=value.ready;
     if(hasConfig && $('graph-frame').hasAttribute('srcdoc'))refreshGraph();
-    if(configEditor.version!==editVersion||$('config-text').value!==original||$('purpose').value!==purpose){
+    if(configEditor.version!==editVersion||inputsEditor.version!==inputVersion||$('config-text').value!==original||$('purpose').value!==purpose){
       notice('Configuration changed while loading. Your current draft was preserved; reload when ready.');return false;
     }
     configInfo=value;loadedConfigRevision=value.revision;configDigest=value.digest;
-    savedConfig=value.draft_text;configEditor.load(value);
+    savedConfig=value.draft_text;configEditor.load(value);inputsEditor.load(inputValue);
     $('setup-summary').textContent=value.ready?'This instance is initialized. You can edit settings below; choose Save configuration to apply them.':'Initialize creates missing inputs. Existing files and active graph state are preserved.';
     $('input-files').replaceChildren(...value.inventory.map(item=>{const row=document.createElement('li');row.textContent=item.name+' · '+item.status;return row;}));
-    if(!value.purpose_available)$('purpose').value=value.starting_purpose??'';
-    $('purpose').placeholder=value.purpose_available?'What would you like this instance to investigate?':'Starting purpose unavailable';
-    $('purpose-help').textContent=value.purpose_available?'Optional. Sets the purpose in the new starting graph.':value.starting_purpose!=null?'Saved in initial-graph.ttl. The model’s current purpose may differ.':'The starting purpose could not be loaded from initial-graph.ttl.';
+
     return true;
   });
 }
@@ -103,7 +103,8 @@ function renderFailureCounts(summary){
 }
 function updateResume() {
   const row=recordRows[0];
-  $('start').disabled=active || configPending>0 || !hasConfig;
+  $('start').disabled=active || configPending>0 || !hasConfig || Boolean(inputsEditor.info?.initialized&&inputsEditor.info?.pending_changes);
+  $('start').title=inputsEditor.info?.pending_changes?'Apply or discard the saved input draft before Start.':'Start from the current saved graph and applied instructions.';
   $('resume').disabled=active || configPending>0 || !hasConfig || !row?.resumable;
   $('resume-help').hidden=$('start').disabled || $('resume').disabled;
 }
@@ -170,18 +171,28 @@ async function select(home) {
     const value=await api('status');
     // Discard was approved for this selection, but keep a newly typed message.
     configEditor.formDirty=false;configEditor.changedFields.clear();configEditor.version++;
-    $('config-text').value=savedConfig;$('purpose').value='';loadedConfigRevision='';
+    $('config-text').value=savedConfig;$('purpose').value='';inputsEditor.clear();loadedConfigRevision='';
     await applySnapshot(value);
   });
 }
 $('instances').onchange=task(()=>{if($('instances').value)return select($('instances').value);});
 async function saveConfiguration(initializing){
   const home=selected,version=generation,digest=configDigest,
-        purpose=$('purpose').disabled?null:$('purpose').value||null;
+        inputDigest=inputsEditor.info?.digest;
   return configurationTask(async()=>{
     const text=await configEditor.text();
     if(home!==selected||version!==generation)throw Error('The selected instance changed; the current configuration was preserved.');
-    await api(initializing?'init':'config',{text,digest,...(initializing?{purpose}:{})},home);
+    if(initializing){
+      if(inputsEditor.info.initialization_pending){
+        await api('inputs/initialize',{digest:inputDigest,configuration:text},home);
+      }else{
+      const checked=await inputsEditor.synchronize(home);
+      if(!checked.valid)throw Error('Correct the starting-input errors before initialization.');
+      const saved=await api('inputs/save',{inputs:checked.inputs,digest:inputDigest,configuration:text},home);
+      inputsEditor.info=saved;inputsEditor.baseline=JSON.stringify(inputsEditor.value());
+      await api('inputs/initialize',{digest:saved.digest,configuration:text},home);
+      }
+    }else await api('config',{text,digest},home);
     if(home!==selected||version!==generation)return;
     if(await loadConfig()){
       if(initializing)refreshGraph();
@@ -191,7 +202,59 @@ async function saveConfiguration(initializing){
 }
 $('initialize').onclick=task(()=>saveConfiguration(true));
 $('save-config').onclick=task(()=>saveConfiguration(false));
-$('reload-config').onclick=task(async()=>{if(!configDirty() || window.confirm('Discard unsaved configuration edits?')){$('purpose').value='';await loadConfig();}});
+$('reload-config').onclick=task(async()=>{if(!configDirty() || window.confirm('Discard unsaved configuration edits?')){inputsEditor.clear();await loadConfig();}});
+async function startingInputTask(action){
+  const home=selected,version=generation;
+  return configurationTask(async()=>{
+    const checked=await inputsEditor.synchronize(home);
+    if(home!==selected||version!==generation)throw Error('Selected instance changed; draft preserved.');
+    if(action==='validate')return;
+    let saved=await api('inputs/save',{inputs:checked.inputs,digest:inputsEditor.info.digest},home);
+    inputsEditor.info=saved;inputsEditor.baseline=JSON.stringify(inputsEditor.value());
+    if(action==='apply'){
+      if(!checked.valid)throw Error('Draft saved; correct validation errors before applying.');
+      saved=await api('inputs/apply',{digest:saved.digest},home);
+    }
+    if(home!==selected||version!==generation)return;
+    inputsEditor.load(saved);notice(action==='apply'?'Instructions applied for the next Start. Resume keeps its saved instructions.':'Starting-input draft saved.');
+  });
+}
+$('validate-inputs').onclick=task(()=>startingInputTask('validate'));
+$('save-inputs').onclick=task(()=>startingInputTask('save'));
+$('apply-inputs').onclick=task(()=>startingInputTask('apply'));
+$('discard-inputs').onclick=task(async()=>{
+  if(!window.confirm('Discard the input draft and reload applied inputs?'))return;
+  await configurationTask(async()=>{const value=await api('inputs/discard',{digest:inputsEditor.info.digest});inputsEditor.load(value);notice('Input draft discarded; applied inputs loaded.');});
+});
+$('reset-inputs').onclick=task(async()=>{
+  if(!window.confirm('Replace the instruction draft with defaults? The initialized starting graph is preserved.'))return;
+  await configurationTask(async()=>{const value=await api('inputs/reset',{digest:inputsEditor.info.digest});inputsEditor.load(value);notice('Defaults saved as a draft. Review before applying or initializing.');});
+});
+$('export-inputs').onclick=task(async()=>{
+  const checked=await inputsEditor.synchronize(selected),blob=new Blob([JSON.stringify(checked.inputs,null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download='starting-inputs.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+$('preview-input-graph').onclick=task(async()=>{
+  await configurationTask(async()=>{const home=selected,checked=await inputsEditor.synchronize(home);if(!checked.valid)return;const version=inputsEditor.version;
+    const result=await api('inputs/preview',{inputs:checked.inputs,include_graph:true},home);
+    if(home!==selected||version!==inputsEditor.version)return;
+    $('input-graph-preview').srcdoc=result.preview_html;$('input-graph-preview').hidden=false;
+  });
+});
+$('clone-inputs').onclick=()=>{$('clone-inputs-error').textContent='';$('clone-target').value='';$('clone-inputs-dialog').showModal();};
+$('clone-cancel').onclick=()=>{$('clone-inputs-dialog').close();};
+$('clone-inputs-form').onsubmit=task(async()=>{
+  const home=selected,target=$('clone-target').value;
+  try{
+    await configurationTask(async()=>{
+      const checked=await inputsEditor.synchronize(home);if(!checked.valid)throw Error('Correct the starting-input errors before creating an instance.');
+      const result=await api('inputs/clone',{inputs:checked.inputs,digest:inputsEditor.info.digest,target},home);
+      $('clone-inputs-dialog').close();notice('Created '+result.home+'. Original file-link bases were preserved. Open the new instance to review and initialize it.');
+      await directoryTree.refresh();
+    });
+  }catch(error){$('clone-inputs-error').textContent=error.message;}
+});
+
 for(const mode of ['form','toml'])$('config-'+mode).onclick=task(()=>configEditor.switch(mode));
 $('start').onclick=task(async()=>{if(configDirty())throw Error('Save or reload your configuration edits before starting.');await api('start',{});});
 $('resume').onclick=task(resumeLatest);
@@ -279,18 +342,40 @@ function conversation(rows) {
   }
   if(nearBottom) $('messages').scrollTop=$('messages').scrollHeight;
 }
+const localConfigurationDrafts=new Map();
+function rememberConfigurationDraft(home){
+  if(!home||!configDirty())return;
+  localConfigurationDrafts.set(home,{text:$('config-text').value,digest:configDigest,
+    formDirty:configEditor.formDirty,changedFields:[...configEditor.changedFields],
+    fields:Object.fromEntries(configEditor.fields.map(field=>[field.key,$('setting-'+field.key.replaceAll('.','-')).value])),
+    inputs:inputsEditor.value(),inputInfo:inputsEditor.info,inputBaseline:inputsEditor.baseline,
+    purpose:$('purpose').value,purposeDirty:inputsEditor.purposeDirty});
+}
+function restoreConfigurationDraft(home){
+  const saved=localConfigurationDrafts.get(home);if(!saved)return;
+  localConfigurationDrafts.delete(home);$('config-text').value=saved.text;configDigest=saved.digest;
+  for(const [key,value] of Object.entries(saved.fields))$('setting-'+key.replaceAll('.','-')).value=value;
+  configEditor.formDirty=saved.formDirty;configEditor.changedFields=new Set(saved.changedFields);configEditor.version++;
+  if(saved.inputInfo){
+    const editable=inputsEditor.info.editable;
+    inputsEditor.load({...saved.inputInfo,inputs:saved.inputs,editable,purpose:saved.purpose});
+    inputsEditor.baseline=saved.inputBaseline;inputsEditor.purposeDirty=saved.purposeDirty;
+  }
+  notice('Restored unsaved edits for this instance. Validate them before saving; external changes may require reconciliation.');
+}
 let applyingSnapshot = false;
 async function applySnapshot(value) {
   active=value.active;configControls();let appliedGeneration=generation;
   if(!treeStarted){treeStarted=true;directoryTree.start(value).catch(()=>{});}
   if(value.home!==selected){
     const entering=!selected;
+    rememberConfigurationDraft(selected);
     generation++;appliedGeneration=generation;selected=value.home;currentRevision='';lastConversation='';
     recordRows=[];eventRows=[];activitySignature=null;activityRecord=null;activityBefore=null;failureFilter=null;renderFailureCounts(null);$('records').value='';
     // Selection in another tab must not silently discard this tab's draft.
     if($('message').value)notice('The selected instance changed. Your draft remains; review its destination before sending.');
     draftRequest=null;question=null;typedQuestion=null;
-    $('purpose').value='';await loadConfig();refreshGraph();if(entering||!hasConfig)tab(hasConfig?'graph':'config');
+    inputsEditor.clear();await loadConfig();restoreConfigurationDraft(selected);refreshGraph();if(entering||!hasConfig)tab(hasConfig?'graph':'config');
   } else if(selected && value.configuration_revision!==loadedConfigRevision){
     hasConfig=value.inputs_ready;
     if(!configDirty())await loadConfig();
@@ -484,7 +569,7 @@ $('directory-form').onsubmit=async event=>{
       if(configDirty()&&!window.confirm('Discard unsaved configuration edits?'))return;
       await api('create',{parent:$('directory-path').value,name:$('directory-name').value});
       configEditor.formDirty=false;configEditor.changedFields.clear();configEditor.version++;
-      $('config-text').value=savedConfig;$('purpose').value='';loadedConfigRevision='';
+      $('config-text').value=savedConfig;$('purpose').value='';inputsEditor.clear();loadedConfigRevision='';
       const value=await api('status');await applySnapshot(value);tab('config');
       await directoryTree.refresh();
       const child=directoryTree.selection?.children.find(node=>node.path===value.home);

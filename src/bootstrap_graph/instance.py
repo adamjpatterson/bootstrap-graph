@@ -7,6 +7,7 @@ from .worker import atomic_json
 
 NAME = 'instance.json'
 FORMAT = 4
+INPUT_FORMAT = 5
 PROTOCOL = 'graph_tools_v1'
 STATE_FORMAT = 3
 
@@ -22,7 +23,7 @@ def read_manifest(home):
     value = json.loads(path.read_text(encoding='utf-8'))
     if not isinstance(value, dict):
         raise ValueError('Invalid instance manifest')
-    if type(value.get('instance_format')) is not int or value['instance_format'] != FORMAT:
+    if type(value.get('instance_format')) is not int or value['instance_format'] not in (FORMAT, INPUT_FORMAT):
         raise ValueError('Unsupported instance format; use a compatible Bootstrap Graph release. No conversion was made.')
     if value.get('execution_protocol') != PROTOCOL or type(value.get('state_format')) is not int or value['state_format'] != STATE_FORMAT:
         raise ValueError('Unsupported instance protocol or state format; use a compatible Bootstrap Graph release. No conversion was made.')
@@ -40,7 +41,7 @@ def read_manifest(home):
 def has_inputs(home):
     home = Path(home)
     return any((home / name).exists() or (home / name).is_symlink() for name in
-               ('system.md', 'system.ttl', 'initial-graph.ttl', 'instructions.md', 'bootstrap.md', 'state/current', 'current', '.native-tools', '.execution'))
+               ('system.md', 'system.ttl', 'initial-graph.ttl', 'instructions.md', 'bootstrap.md', 'state/current', 'current', '.native-tools', '.execution', '.inputs/selected.json', '.inputs/initial.json', '.inputs/initializing.json'))
 
 
 def initialize_manifest(home):
@@ -62,3 +63,11 @@ def record_run(home):
     value = read_manifest(home)
     value['last_run_with'] = __version__
     atomic_json(Path(home) / NAME, value)
+
+
+def enable_input_revisions(home):
+    """Explicit initialization/application opts into the revision-aware Host format."""
+    value = read_manifest(home)
+    if value['instance_format'] != INPUT_FORMAT:
+        value['instance_format'] = INPUT_FORMAT
+        atomic_json(Path(home)/NAME, value)

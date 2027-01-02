@@ -113,6 +113,7 @@ def inspect_records(args):
 
 
 COMMAND_OPTIONS = {
+    "inputs": {"action", "input_file", "digest", "target", "purpose", "local", "input_revision"},
     "init": {"worker_user", "local", "workspace", "state_dir", "purpose", "graph", "system"},
     "inspect": {"local", "workspace", "state_dir"},
     "run": {"local", "workspace", "state_dir", "resume", "system", "log_dir", "verbose"},
@@ -133,6 +134,11 @@ def add_options(result, allowed=None):
         (group if group is not None else result).add_argument(
             *flags, default=argparse.SUPPRESS, **kwargs)
 
+    add("--action", choices=['show','save','preview','validate','reset','discard','apply','initialize','clone'], help="Starting-input operation (default: show)")
+    add("--input-file", type=Path, help="JSON input bundle; - reads standard input")
+    add("--digest", help="Starting-input digest from inspection; required for mutations")
+    add("--input-revision", help="Read a saved instruction revision digest (inputs show only)")
+    add("--target", type=Path, help="New, nonexistent instance directory for clone")
     add("--record", help="Saved invocation name or path (default: most recent)")
     add("--cycle", type=int, help="Select events from this cycle")
     add("--event", action=CollectOption, help="Select an event type; repeat to include more")
@@ -150,7 +156,7 @@ def add_options(result, allowed=None):
     add("--resume", type=Path, help="Resume a paused invocation from its records directory")
     add("--workspace", type=Path, help="Shell workspace (default: <home>/work)")
     add("--graph", type=Path, help="Initial graph file; defaults to local or bundled process.ttl")
-    add("--purpose", help="Initial purpose for a new instance (init only)")
+    add("--purpose", help="Initial purpose (init), or a Purpose edit for inputs --action preview")
     add("--system", metavar="PATH", type=Path, help="Operator Bootstrap instructions (.md)")
     add("--state-dir", type=Path, help="Override <home>/state")
     add("--log-dir", type=Path, help="Override <home>/records")
@@ -167,6 +173,7 @@ def parser():
     result.command_parsers = {}
     for name, options in COMMAND_OPTIONS.items():
         child = commands.add_parser(name, description={
+            "inputs": "Inspect, save, validate and initialize starting inputs; JSON input fields: system, contract, graph, base_iri.",
             "init": "Prepare instance inputs for review without starting the model.",
             "inspect": "Read the current Process graph and its revision metadata.",
             "run": "Run from the saved graph, or resume a paused conversation.",
@@ -180,7 +187,7 @@ def parser():
     # Root defaults survive subparser parsing; options work before or after a command.
     result.set_defaults(**{name: None for name in (
         "home", "config", "record", "cycle", "failure", "port", "bind", "browse_root", "resume",
-        "workspace", "graph", "purpose", "system", "state_dir", "log_dir", "worker_user")})
+        "workspace", "graph", "purpose", "system", "state_dir", "log_dir", "worker_user", "action", "input_file", "digest", "target", "input_revision")})
     result.set_defaults(serve=False, open=False, verbose=False, json=False, local=False,
                         event=[], tool=[], limit=0)
     return result
@@ -200,6 +207,14 @@ def instruction_text(home, system_source=None, *, prepare=True, replace=False):
     """Read Markdown and optionally install it as the instance's System input."""
     home = Path(home)
     saved = prepared_system(home)
+    if not prepare and system_source is None:
+        from .inputs import selected
+        bundle = selected(home)
+        if bundle is not None:
+            return bundle['inputs']['system']
+        from .instance import INPUT_FORMAT
+        if (home/'instance.json').exists() and read_manifest(home)['instance_format'] == INPUT_FORMAT:
+            raise ValueError('Missing selected instruction revision; restore the Operator input metadata from backup')
     if not prepare and saved is None:
         raise ValueError("Missing prepared system instructions; run init first")
     if system_source is not None:
@@ -236,9 +251,13 @@ def initialize_state(home, executor, source=None, prepared=False):
         if source is not None:
             state = executor.call("initialize", graph_path=str(absolute(source)))
         elif seed.exists() or seed.is_symlink():
-            # The home and this input belong to the Operator, not the worker.
-            state = executor.call("initialize", graph_text=seed.read_text(encoding="utf-8"),
-                                  base_iri=seed.absolute().as_uri())
+            # Revision-aware instances use the approved immutable snapshot.
+            # Prepared-file instances retain their established file-based workflow.
+            from .inputs import selected
+            bundle = selected(home)
+            graph_text = bundle['inputs']['graph'] if bundle else seed.read_text(encoding="utf-8")
+            base_iri = bundle['inputs']['base_iri'] if bundle else seed.absolute().as_uri()
+            state = executor.call("initialize", graph_text=graph_text, base_iri=base_iri)
         else:
             if prepared:
                 raise ValueError("Missing prepared initial-graph.ttl; run init first")
@@ -288,6 +307,13 @@ def prepare_worker_directories(home, executor):
 
 def prepare_inputs(home, executor, *, purpose=None, graph=None, system_source=None):
     """Prepare missing inputs under the caller's instance lock, without active state."""
+    from .inputs import directory, inspect as inspect_inputs, initialize as initialize_inputs
+    if (directory(home)/'draft.json').exists() or (directory(home)/'initializing.json').exists():
+        if any((purpose, graph, system_source)):
+            raise ValueError('Saved starting-input draft exists; edit it through inputs before initialization')
+        current = inspect_inputs(home, executor.workspace)
+        initialize_inputs(home, executor, current['digest'])
+        return home/'initial-graph.ttl'
     initialize_manifest(home)
     if graph is None:
         graph = template_path('process.ttl')
@@ -372,7 +398,8 @@ def main(argv=None, *, interface=None):
         if args.command or any((args.config, args.resume, args.workspace, args.graph,
                                 args.purpose,
                                 args.system, args.state_dir, args.log_dir,
-                                args.verbose, args.record, args.cycle, args.event, args.tool, args.limit, args.failure)):
+                                args.verbose, args.record, args.cycle, args.event, args.tool, args.limit, args.failure,
+                                args.action, args.input_file, args.digest, args.target, args.input_revision)):
             argument_parser.error("--serve accepts only --home, --local, --bind, --port, --browse-root, --open, --worker-user, and --json")
         from .web import serve
         try:
@@ -392,6 +419,21 @@ def main(argv=None, *, interface=None):
     args.home = args.home or Path(".bootstrap")
     report = interface.report if interface is not None else print
     try:
+        if args.command == 'inputs':
+            from .inputs import operate
+            if any((args.resume, args.graph, args.system, args.workspace, args.state_dir, args.worker_user, args.log_dir, args.verbose, args.record, args.cycle, args.event, args.tool, args.limit)):
+                raise ValueError('Use runtime.toml to configure starting-input operations')
+            value = None
+            if args.input_file:
+                raw = sys.stdin.read() if str(args.input_file) == '-' else args.input_file.read_text(encoding='utf-8')
+                value = json.loads(raw)
+            configuration = args.config.read_text(encoding='utf-8') if args.config else None
+            result = operate(args.home, local=args.local, action=args.action or 'show', value=value,
+                             expected=args.digest, configuration=configuration, target=args.target, new_purpose=args.purpose, revision=args.input_revision)
+            report(json.dumps(result, ensure_ascii=False))
+            return 0 if result.get('valid', True) else 1
+        if any((args.action, args.input_file, args.digest, args.target, args.input_revision)):
+            raise ValueError('--action, --input-file, --digest and --target require inputs')
         if args.command in ("runs", "summary", "events"):
             return inspect_records(args)
         if args.record or args.cycle is not None or args.event or args.tool or args.limit:
@@ -428,6 +470,13 @@ def main(argv=None, *, interface=None):
             home.mkdir(parents=True, exist_ok=True, mode=0o755)
             with instance_lock(home):
                 if not config_path.exists() and not config_path.is_symlink():
+                    from .inputs import directory, read_json, preview as preview_inputs
+                    folder = directory(home)
+                    pending_inputs = read_json(folder/'initializing.json') or read_json(folder/'draft.json')
+                    if pending_inputs is not None:
+                        checked = preview_inputs(pending_inputs)
+                        if not checked['valid']:
+                            raise ValueError('Invalid starting inputs: '+json.dumps(checked['errors']))
                     template = template_path("runtime.example.toml")
                     draft = runtime_text(args.worker_user, template)
                     validate_configuration(tomllib.loads(draft))
@@ -474,8 +523,14 @@ def main(argv=None, *, interface=None):
             with instance_lock(home):
                 read_manifest(home)
                 state = executor.call("read_state")
+                from .inputs import inspect as inspect_inputs, publish
+                before = inspect_inputs(home, executor.workspace)['installed']
+                # Validate the replacement before selecting or writing anything.
+                instruction_text(home, args.system or template_path('system.md'), prepare=False)
+                publish(home, before)
                 instruction_text(home, args.system, replace=True)
                 target = prepared_system(home)
+                publish(home, {**before, 'system': target.read_text(encoding='utf-8')})
             report(json.dumps({"home": str(home), "revision": state["revision"], "system": str(target)}))
             return 0
         read_manifest(home)
@@ -501,7 +556,12 @@ def main(argv=None, *, interface=None):
                 instructions = resume["instructions"]
             else:
                 instructions = instruction_text(home, system_source=args.system, prepare=False)
-                instructions += "\n\n" + template_path("exchange-contract.md").read_text(encoding="utf-8")
+                from .inputs import selected, require_ready, execution_revision
+                require_ready(home, workspace)
+                input_bundle = selected(home)
+                contract = input_bundle['inputs']['contract'] if input_bundle else template_path("exchange-contract.md").read_text(encoding="utf-8")
+                input_revision = execution_revision(home, workspace, instructions, contract)
+                instructions += "\n\n" + contract
                 instructions += explanation(presentation_options)
             json_output = JSONProgress(sys.stdout) if args.json else None
             progress = (json_output if args.json else Progress(sys.stderr)) if args.verbose else None
@@ -515,7 +575,8 @@ def main(argv=None, *, interface=None):
                           invocation_id=journal.directory.name,
                           resume_source=resume["source"] if resume else None,
                           worker_user=config.get("worker_user"), state_dir=str(state_dir),
-                          workspace=str(workspace), instructions=instructions, config=config)
+                          workspace=str(workspace), instructions=instructions, config=config,
+                          input_revision=input_revision if resume is None else resume.get('input_revision'))
             if resume is None:
                 initialized = initialize_state(home, executor, prepared=True)
                 journal.event("state_ready", revision=initialized["revision"], invocation_id=journal.directory.name)
