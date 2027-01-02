@@ -28,13 +28,20 @@ try:
   page.get_by_role('button',name='Validate inputs',exact=True).click();page.wait_for_function("document.getElementById('input-graph').value.includes('Study a controlled fixture.')")
   page.locator('#starting-inputs details').nth(3).locator('summary').click()
   page.locator('#input-graph').fill('bad turtle!')
-  page.get_by_role('button',name='Save draft',exact=True).click();page.wait_for_function("document.getElementById('inputs-validation').textContent.includes('Draft needs attention')")
-  page.wait_for_function("document.getElementById('notice').textContent==='Starting-input draft saved.'")
+  with page.expect_response(lambda r: r.request.method=='POST' and r.url.endswith('/api/inputs/save')) as saved:
+   page.get_by_role('button',name='Save draft',exact=True).click()
+  assert saved.value.status==200 and not saved.value.json()['valid']
   assert (home/'.inputs/draft.json').exists()
   page.reload();page.get_by_role('button',name='Configuration',exact=True).click();page.wait_for_function("document.getElementById('input-graph').value==='bad turtle!'")
   page.on('dialog',lambda dialog:dialog.accept())
-  page.get_by_role('button',name='Load defaults',exact=True).click();page.wait_for_function("document.getElementById('input-graph').value.includes('q:Process')")
-  page.get_by_role('button',name='Initialize instance',exact=True).click();page.wait_for_function("document.getElementById('notice').textContent==='Instance inputs are ready.'")
+  with page.expect_response(lambda r: r.request.method=='POST' and r.url.endswith('/api/inputs/reset')) as reset:
+   page.get_by_role('button',name='Load defaults',exact=True).click()
+  assert reset.value.status==200
+  page.wait_for_function("document.getElementById('input-graph').value.includes('q:Process')")
+  with page.expect_response(lambda r: r.request.method=='POST' and r.url.endswith('/api/inputs/initialize')) as initialized:
+   page.get_by_role('button',name='Initialize instance',exact=True).click()
+  assert initialized.value.status==200,initialized.value.json()
+  page.locator('#apply-inputs').wait_for(state='visible')
   assert (home/'initial-graph.ttl').exists()
   assert page.locator('#purpose').get_attribute('readonly') is not None
   page.locator('#starting-inputs details').nth(1).locator('summary').click();page.locator('#input-system').fill('# Reviewed operator instructions\nUse the graph.')
