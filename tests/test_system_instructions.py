@@ -88,7 +88,7 @@ class SystemInstructionCLITests(unittest.TestCase):
         return code, output.getvalue()
 
     def test_local_system_template_and_saved_instance_take_precedence(self):
-        text = SYSTEM.read_text().replace('## Develop the process', '## Operator-reviewed process')
+        text = SYSTEM.read_text().replace('## Enter and develop the process', '## Operator-reviewed process')
         (self.root/'system.md').write_text(text)
         (self.root/'instructions.md').write_text('unused local legacy')
         code, output = self.invoke('init')
@@ -197,7 +197,7 @@ class SystemInstructionCLITests(unittest.TestCase):
         records = Path(json.loads(output.splitlines()[-1])['records'])
         original = json.loads((records/'checkpoint.json').read_text())['instructions']
         changed = self.root/'changed.md'
-        changed.write_text(SYSTEM.read_text().replace('## Develop the process', '## Operator-reviewed process'))
+        changed.write_text(SYSTEM.read_text().replace('## Enter and develop the process', '## Operator-reviewed process'))
         self.assertEqual(self.invoke('adopt-system', '--system', str(changed))[0], 0)
         received = []
 
